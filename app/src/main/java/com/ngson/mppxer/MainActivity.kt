@@ -13,6 +13,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import org.mpxj.reader.UniversalProjectReader
 import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -45,12 +47,13 @@ class MainActivity : Activity() {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                 }
                 startActivityForResult(intent, REQUEST_OPEN_FILE)
             }
         }
         status = TextView(this).apply {
-            text = "Chưa mở dự án. Chọn một tệp tiến độ để bắt đầu."
+            text = "Chưa mở dự án. Chọn tệp đã tải về máy hoặc trong bộ nhớ điện thoại."
             textSize = 15f
             setPadding(0, 18, 0, 18)
         }
@@ -68,7 +71,16 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_OPEN_FILE && resultCode == RESULT_OK) {
-            data?.data?.let { importProject(it) }
+            val uri = data?.data ?: return
+            try {
+                val granted = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                if (granted != 0) contentResolver.takePersistableUriPermission(uri, granted)
+            } catch (_: SecurityException) {
+                // Some document providers grant a temporary, non-persistable read permission.
+            } catch (_: IllegalArgumentException) {
+                // Continue with the temporary permission supplied by the picker.
+            }
+            importProject(uri)
         }
     }
 
@@ -83,6 +95,41 @@ class MainActivity : Activity() {
         return name
     }
 
+    private fun copyDocument(uri: Uri, target: File): Long {
+        var firstError: Exception? = null
+        try {
+            val input = contentResolver.openInputStream(uri)
+                ?: throw IOException("Nhà cung cấp tệp không mở được luồng nội dung.")
+            input.use { source -> target.outputStream().use { output -> source.copyTo(output) } }
+            if (target.length() > 0L) return target.length()
+            throw IOException("Nhà cung cấp tệp trả về nội dung rỗng.")
+        } catch (e: Exception) {
+            firstError = e
+            target.delete()
+        }
+
+        try {
+            val descriptor = contentResolver.openFileDescriptor(uri, "r")
+                ?: throw IOException("Không lấy được file descriptor.")
+            descriptor.use { pfd ->
+                FileInputStream(pfd.fileDescriptor).use { source ->
+                    target.outputStream().use { output -> source.copyTo(output) }
+                }
+            }
+            if (target.length() > 0L) return target.length()
+            throw IOException("File descriptor không trả về dữ liệu.")
+        } catch (e: Exception) {
+            target.delete()
+            firstError?.addSuppressed(e)
+            val detail = firstError?.message ?: e.message ?: "Không rõ nguyên nhân"
+            throw IOException(
+                "Android không lấy được nội dung tệp từ ứng dụng lưu trữ ($detail). " +
+                    "Hãy tải tệp xuống bộ nhớ trong/Download của điện thoại rồi chọn lại từ mục Download.",
+                firstError ?: e
+            )
+        }
+    }
+
     private fun importProject(uri: Uri) {
         status.text = "Đang sao chép và đọc tệp dự án..."
         results.removeAllViews()
@@ -92,18 +139,15 @@ class MainActivity : Activity() {
                 val safeName = displayName(uri).substringAfterLast('/').substringAfterLast('\\')
                 val extension = safeName.substringAfterLast('.', "").lowercase(Locale.ROOT)
                 if (extension !in setOf("mpp", "xer", "xml")) {
-                    error("Định dạng .$extension chưa được hỗ trợ. Hãy chọn file .MPP, .XER hoặc .XML.")
+                    throw IOException("Định dạng .$extension chưa hỗ trợ. Hãy chọn file .MPP, .XER hoặc .XML.")
                 }
-                val input = contentResolver.openInputStream(uri)
-                    ?: error("Android không cấp quyền đọc nội dung tệp đã chọn.")
                 temp = File(cacheDir, "project_import_${System.currentTimeMillis()}.$extension")
-                input.use { source -> temp!!.outputStream().use { target -> source.copyTo(target) } }
-                if (temp!!.length() == 0L) error("Tệp rỗng hoặc không thể sao chép từ bộ nhớ.")
+                val copiedBytes = copyDocument(uri, temp!!)
                 val project = UniversalProjectReader().read(temp!!)
-                    ?: error("MPXJ không nhận diện được cấu trúc tệp.")
+                    ?: throw IOException("MPXJ không nhận diện được cấu trúc tệp.")
                 val tasks = project.tasks.filter { it.name != null }
                 runOnUiThread {
-                    status.text = "Đã đọc: $safeName\nSố công việc: ${tasks.size}"
+                    status.text = "Đã đọc: $safeName\nDung lượng: $copiedBytes byte • Số công việc: ${tasks.size}"
                     tasks.take(500).forEach { task ->
                         val start = task.start?.let { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(it) } ?: "—"
                         val finish = task.finish?.let { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(it) } ?: "—"
@@ -119,7 +163,9 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 android.util.Log.e("MPP_XER", "Project import failed", e)
                 val message = e.message ?: e.javaClass.simpleName
-                runOnUiThread { status.text = "Không đọc được tệp: $message\nAnh kiểm tra đúng định dạng và thử lại." }
+                runOnUiThread {
+                    status.text = "Không đọc được tệp: $message"
+                }
             } finally {
                 temp?.delete()
             }
