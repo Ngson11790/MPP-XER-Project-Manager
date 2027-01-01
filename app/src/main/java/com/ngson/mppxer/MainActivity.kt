@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
@@ -71,18 +72,38 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun displayName(uri: Uri): String {
+        var name = "project"
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) name = cursor.getString(index) ?: name
+            }
+        }
+        return name
+    }
+
     private fun importProject(uri: Uri) {
-        status.text = "Đang đọc tệp dự án..."
+        status.text = "Đang sao chép và đọc tệp dự án..."
         results.removeAllViews()
         worker.execute {
+            var temp: File? = null
             try {
-                val input = contentResolver.openInputStream(uri) ?: error("Không thể mở tệp.")
-                val temp = File(cacheDir, "project_import_${System.currentTimeMillis()}")
-                input.use { source -> temp.outputStream().use { target -> source.copyTo(target) } }
-                val project = UniversalProjectReader().read(temp)
+                val safeName = displayName(uri).substringAfterLast('/').substringAfterLast('\\')
+                val extension = safeName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                if (extension !in setOf("mpp", "xer", "xml")) {
+                    error("Định dạng .$extension chưa được hỗ trợ. Hãy chọn file .MPP, .XER hoặc .XML.")
+                }
+                val input = contentResolver.openInputStream(uri)
+                    ?: error("Android không cấp quyền đọc nội dung tệp đã chọn.")
+                temp = File(cacheDir, "project_import_${System.currentTimeMillis()}.$extension")
+                input.use { source -> temp!!.outputStream().use { target -> source.copyTo(target) } }
+                if (temp!!.length() == 0L) error("Tệp rỗng hoặc không thể sao chép từ bộ nhớ.")
+                val project = UniversalProjectReader().read(temp!!)
+                    ?: error("MPXJ không nhận diện được cấu trúc tệp.")
                 val tasks = project.tasks.filter { it.name != null }
                 runOnUiThread {
-                    status.text = "Đã đọc dự án • Số công việc: ${tasks.size}"
+                    status.text = "Đã đọc: $safeName\nSố công việc: ${tasks.size}"
                     tasks.take(500).forEach { task ->
                         val start = task.start?.let { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(it) } ?: "—"
                         val finish = task.finish?.let { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(it) } ?: "—"
@@ -95,10 +116,12 @@ class MainActivity : Activity() {
                     }
                     if (tasks.size > 500) status.append("\nĐang hiển thị 500 công việc đầu tiên.")
                 }
-                temp.delete()
             } catch (e: Exception) {
                 android.util.Log.e("MPP_XER", "Project import failed", e)
-                runOnUiThread { status.text = "Không đọc được tệp: ${e.message ?: "Lỗi không xác định"}" }
+                val message = e.message ?: e.javaClass.simpleName
+                runOnUiThread { status.text = "Không đọc được tệp: $message\nAnh kiểm tra đúng định dạng và thử lại." }
+            } finally {
+                temp?.delete()
             }
         }
     }
