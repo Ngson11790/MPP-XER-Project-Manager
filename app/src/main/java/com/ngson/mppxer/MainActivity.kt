@@ -1,5 +1,7 @@
 package com.ngson.mppxer
 
+import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -8,22 +10,16 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
 import org.mpxj.reader.UniversalProjectReader
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.Executors
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var results: LinearLayout
     private val worker = Executors.newSingleThreadExecutor()
-
-    private val openFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) importProject(uri)
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,7 +40,13 @@ class MainActivity : AppCompatActivity() {
         }
         val open = Button(this).apply {
             text = "MỞ FILE MPP / XER / XML"
-            setOnClickListener { openFile.launch(arrayOf("*/*")) }
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                startActivityForResult(intent, REQUEST_OPEN_FILE)
+            }
         }
         status = TextView(this).apply {
             text = "Chưa mở dự án. Chọn một tệp tiến độ để bắt đầu."
@@ -59,6 +61,14 @@ class MainActivity : AppCompatActivity() {
         root.addView(status)
         root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
+    }
+
+    @Deprecated("Deprecated in Android API; retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_OPEN_FILE && resultCode == RESULT_OK) {
+            data?.data?.let { importProject(it) }
+        }
     }
 
     private fun importProject(uri: Uri) {
@@ -87,6 +97,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 temp.delete()
             } catch (e: Exception) {
+                android.util.Log.e("MPP_XER", "Project import failed", e)
                 runOnUiThread { status.text = "Không đọc được tệp: ${e.message ?: "Lỗi không xác định"}" }
             }
         }
@@ -95,5 +106,9 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         worker.shutdown()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val REQUEST_OPEN_FILE = 1001
     }
 }
