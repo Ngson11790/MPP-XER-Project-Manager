@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Project xmlns="http://schemas.microsoft.com/project">
+  <SaveVersion>14</SaveVersion>
+  <Name>reader-smoke-test.xml</Name>
+  <Title>MPP-XER Reader Smoke Test</Title>
+  <Author>Test</Author>
+  <CreationDate>2026-01-01T08:00:00</CreationDate>
+  <Revision>1</Revision>
+  <LastSaved>2026-01-01T08:00:00</LastSaved>
+  <ScheduleFromStart>1</ScheduleFromStart>
+  <StartDate>2026-01-01T08:00:00</StartDate>
+  <FinishDate>2026-01-02T17:00:00</FinishDate>
+  <CalendarUID>1</CalendarUID>
+  <MinutesPerDay>480</MinutesPerDay>
+  <MinutesPerWeek>2400</MinutesPerWeek>
+  <DaysPerMonth>20</DaysPerMonth>
+  <Tasks>
+    <Task>
+      <UID>0</UID><ID>0</ID><Name>MPP-XER Reader Smoke Test</Name>
+      <Start>2026-01-01T08:00:00</Start><Finish>2026-01-02T17:00:00</Finish>
+      <Summary>1</Summary><PercentComplete>0</PercentComplete>
+    </Task>
+    <Task>
+      <UID>1</UID><ID>1</ID><Name>Test task</Name>
+      <Start>2026-01-01T08:00:00</Start><Finish>2026-01-01T17:00:00</Finish>
+      <Duration>PT8H0M0S</Duration><Summary>0</Summary><PercentComplete>25</PercentComplete>
+    </Task>
+  </Tasks>
+</Project>
